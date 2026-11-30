@@ -17,6 +17,7 @@
   --accent:#1f6b52; --accent-ink:#ffffff; --accent-soft:#e1efe8;
   --gold:#8a5a12; --gold-soft:#fbf0dc;
   --bad:#b23a3a; --bad-soft:#f8e3e1;
+  --wa:#167a43; --wa-ink:#ffffff;
   --display:"Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
   --body:"Atkinson Hyperlegible", "Segoe UI", system-ui, sans-serif;
   color-scheme:light;
@@ -24,7 +25,8 @@
 @media (prefers-color-scheme: dark){:root{
   --bg:#121a17; --surface:#1a2420; --ink:#e6eee9; --muted:#9aaba3; --line:#2c3a34;
   --accent:#5cc49b; --accent-ink:#0d1f18; --accent-soft:#1d3a2f;
-  --gold:#e3b35c; --gold-soft:#3a2f1a; --bad:#ef8a85; --bad-soft:#3d2221; color-scheme:dark}}
+  --gold:#e3b35c; --gold-soft:#3a2f1a; --bad:#ef8a85; --bad-soft:#3d2221;
+  --wa:#3fcf7f; --wa-ink:#0b2416; color-scheme:dark}}
 
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -102,6 +104,11 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 .tabs.moneda{max-width:320px}
 .recibido{display:flex;flex-direction:column;gap:4px}
 .recibido input{max-width:16ch}
+.wa{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -6px 24px rgb(0 0 0 / .18);
+  padding-top:14px;padding-bottom:max(14px,env(safe-area-inset-bottom,0px));padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wa > div{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:10px}
+.wa p{margin:0}
+.btn.wa-btn{background:var(--wa);color:var(--wa-ink);text-decoration:none;display:inline-block}
 .pill.auto{background:var(--bg);color:var(--muted);border:1px solid var(--line)}
 .h .del{grid-column:2/4;display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;align-items:center}
 
@@ -203,6 +210,13 @@ td.r,th.r{text-align:right}
     <h2>Historial</h2>
     <div class="hist" id="hist"><div class="empty">Todavía no hay movimientos. El primero que dé dinero lo anota con “Di dinero”.</div></div>
   </section>
+</div>
+
+<div class="wa" id="wa" hidden role="dialog" aria-label="Avisar por WhatsApp">
+  <div>
+    <p><b id="waTitulo"></b><br><span class="hint" id="waTxt"></span></p>
+    <div class="inline"><a class="btn wa-btn" id="waBtn" target="_blank" rel="noopener">Avisar por WhatsApp</a><button class="btn ghost small" type="button" id="waCerrar">Ahora no</button></div>
+  </div>
 </div>
 
 <script>
@@ -392,6 +406,18 @@ function avisar(id, texto, ok){
   clearTimeout(el._t); el._t = setTimeout(() => { el.textContent = ""; el.className = ""; }, 6000);
 }
 const pinValido = p => /^[0-9]{4}$/.test(p);
+
+// Aviso por WhatsApp: abre WhatsApp con el mensaje ya escrito y quien lo manda elige el contacto.
+// No guarda teléfonos ni manda nada solo.
+const LINK_CAJITA = location.origin + location.pathname;
+function ofrecerAviso(titulo, mensaje){
+  $("waTitulo").textContent = titulo;
+  $("waTxt").textContent = "“" + mensaje + "”";
+  $("waBtn").href = "https://wa.me/?text=" + encodeURIComponent(mensaje + "\n" + LINK_CAJITA);
+  $("wa").hidden = false;
+}
+$("waBtn").addEventListener("click", () => setTimeout(() => { $("wa").hidden = true; }, 300));
+$("waCerrar").addEventListener("click", () => { $("wa").hidden = true; });
 const aCentavos = v => Math.round(parseFloat(String(v).replace(/[$,\s]/g, "")) * 100);
 const fmtUsd = c => "US" + fmt(c);
 const fmtTc = tc => "$" + Number(tc).toFixed(2);
@@ -447,9 +473,15 @@ document.addEventListener("click", async e => {
         args.p_centavos = c;
       }
       t.disabled = true;
+      const mov = S.movs.find(m => m.id === id);
       await rpc("cajita_responder", args);
       delete S.recibido[id]; t.blur();
       await cargar();
+      if (t.dataset.ok && mov){
+        const llego = args.p_centavos ?? mov.centavos;
+        ofrecerAviso(`¿Le avisas a ${nombre(mov.de)} que ya te llegó?`,
+          `Hola ${nombre(mov.de)}, ya me llegaron ${fmt(llego)} que me ${mov.usd ? "mandaste" : "diste"} para la cajita de mis papás. ¡Gracias!`);
+      }
     }
     else if (t.dataset.quitar){
       S.armed = null; t.disabled = true;
@@ -514,6 +546,8 @@ $("mov").addEventListener("submit", async e => {
       await rpc("cajita_anotar_dolares", {p_de: S.yo.id, p_pin: S.yo.pin, p_para: para, p_usd_centavos: c, p_tipo_cambio: tc, p_nota: nota});
       $("monto").value = ""; $("nota").value = ""; estimar();
       avisar("formMsg", `Anotado: ${fmtUsd(c)}, aprox. ${fmt(Math.round(c * tc))}. ${nombre(para)} tiene que confirmar cuánto le llegó.`, true);
+      ofrecerAviso(`¿Le avisas a ${nombre(para)}?`,
+        `Hola ${nombre(para)}, te acabo de mandar ${fmtUsd(c)} (aprox. ${fmt(Math.round(c * tc))}) para la cajita de mis papás. Cuando te lleguen, confirma en la cajita cuánto llegó.`);
       await cargar();
     } catch (err){ avisar("formMsg", textoError(err), false); } finally { btn.disabled = false; }
     return;
@@ -525,6 +559,11 @@ $("mov").addEventListener("submit", async e => {
     await rpc("cajita_anotar", {p_de: S.yo.id, p_pin: S.yo.pin, p_tipo: S.tipo, p_para: para, p_centavos: c, p_nota: nota});
     $("monto").value = ""; $("nota").value = "";
     avisar("formMsg", S.tipo === "gasto" ? `Listo: se descontaron ${fmt(c)} de tu cajita.` : para === S.yo.id ? `Listo: se sumaron ${fmt(c)} a tu cajita.` : `Anotado. ${nombre(para)} tiene que confirmar que lo recibió.`, true);
+    if (S.tipo === "gasto") ofrecerAviso("¿Les avisas a tus hermanos?", `Pagué ${nota}: ${fmt(c)}, con dinero de la cajita de mis papás.`);
+    else if (para === S.yo.id) ofrecerAviso("¿Les avisas a tus hermanos?", `Puse ${fmt(c)} en la cajita de mis papás.`);
+    else ofrecerAviso(`¿Le avisas a ${nombre(para)}?`, S.tipo === "traspaso"
+      ? `Hola ${nombre(para)}, te pasé ${fmt(c)} de mi cajita para lo de mis papás. Confírmalo en la cajita cuando lo tengas.`
+      : `Hola ${nombre(para)}, te acabo de dar ${fmt(c)} para la cajita de mis papás. Confírmalo en la cajita cuando lo tengas.`);
     await cargar();
   } catch (err){
     // Si cambiaron el PIN o borraron a la persona, se le vuelve a pedir que elija quién es.

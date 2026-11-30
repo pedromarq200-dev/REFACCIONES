@@ -89,9 +89,14 @@ Aparte del botón "Exportar respaldo (JSON)" de la pestaña Ajustes (que descarg
 computadora cuando tú quieras), el archivo [`worker.js`](./worker.js) de este repositorio hace un
 respaldo **automático cada hora**, sin que tengas que hacer nada ni tener la app abierta: junta tus
 notas, clientes, sucursales y la config del negocio, y sube esa copia a un repositorio de GitHub
-aparte — fuera de Supabase, por si algún día hay un problema ahí. (Los archivos adjuntos — fotos y
-PDFs de órdenes de compra, evidencias de entrega, documentos adicionales — no se incluyen todavía,
-solo los datos de las tablas.)
+aparte — fuera de Supabase, por si algún día hay un problema ahí.
+
+Aparte de los datos, también respalda los **archivos** (fotos y PDFs de órdenes de compra,
+evidencias de entrega, documentos adicionales, evidencia de devoluciones): cada hora copia al
+mismo repositorio, bajo la carpeta `archivos/`, los que todavía no se hayan respaldado — así no se
+vuelve a bajar/subir lo mismo una y otra vez. Si tienes mucho historial acumulado, la primera vez
+que se active esto puede tardar varias horas en ponerse al día (nada más copia unos cuantos archivos
+nuevos por corrida, para no saturar el Worker); después, en el uso normal, se mantiene al día solo.
 
 Para activarlo:
 
@@ -119,8 +124,9 @@ Para activarlo:
 6. Para confirmar que quedó activo: en Cloudflare, **Workers & Pages** → tu Worker → **Settings**
    → **Triggers**, debe aparecer un Cron Trigger `0 * * * *` (cada hora, en punto). Después de que
    pase la siguiente hora en punto, revisa el repositorio de respaldos en GitHub — debe haber un
-   commit nuevo con el archivo `respaldos/notas-venta.json`. Si algo falla, los detalles del error
-   salen en los *Logs* de ese mismo Worker en Cloudflare.
+   commit nuevo con el archivo `respaldos/notas-venta.json`, y (si ya tenías notas con archivos
+   adjuntos) otros commits con archivos nuevos dentro de la carpeta `archivos/`. Si algo falla, los
+   detalles del error salen en los *Logs* de ese mismo Worker en Cloudflare.
 
 ## Paso 5 — Compartir con tus clientes por Google Sheets (opcional)
 

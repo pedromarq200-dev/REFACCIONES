@@ -47,6 +47,8 @@ header{display:flex;flex-direction:column;gap:6px}
 .sub b{color:var(--ink)}
 
 .me{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+.me-info{display:flex;flex-direction:column;gap:2px;min-width:0}
+.me-info .hint b{color:var(--ink)}
 button.link{background:none;border:0;color:var(--accent);font:inherit;text-decoration:underline;cursor:pointer;padding:0}
 
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px;display:flex;flex-direction:column;gap:14px}
@@ -297,7 +299,7 @@ function render(){
   $("whoPanel").hidden = !S.cargado || !!yoP;
   $("meBar").hidden = !yoP;
   $("formPanel").hidden = !yoP;
-  if (yoP) $("meBar").innerHTML = `<span>Estás anotando como <b>${esc(yoP.nombre)}</b></span><button class="link" id="salir" type="button">No soy yo</button>`;
+  if (yoP) $("meBar").innerHTML = `<div class="me-info"><span>Estás anotando como <b>${esc(yoP.nombre)}</b></span>${ultimaAportacion(yoP)}</div><button class="link" id="salir" type="button">No soy yo</button>`;
   $("whoList").innerHTML = S.personas.length
     ? S.personas.map(p => `<button class="chip" type="button" data-elegir="${esc(p.id)}" aria-pressed="${S.elegido === p.id}">${esc(p.nombre)}</button>`).join("")
     : `<span class="hint">Nadie se ha agregado todavía. Escribe tu nombre abajo.</span>`;
@@ -365,6 +367,17 @@ function render(){
   }).join("");
 
   renderForm(yoP);
+}
+
+// Línea bajo el nombre: la última entrega que esta persona puso (sin contar las rechazadas).
+function ultimaAportacion(yoP){
+  const m = S.movs.filter(x => x.tipo === "aporte" && x.de === yoP.id && x.estado !== "rechazado").sort((a, c) => c.t - a.t)[0];
+  if (!m) return `<span class="hint">Todavía no has hecho ninguna aportación.</span>`;
+  const dias = Math.floor((Date.now() - m.t) / 86400000);
+  const hace = dias <= 0 ? "hoy" : dias === 1 ? "ayer" : `hace ${dias} días`;
+  const cuanto = m.usd ? `${fmtUsd(m.usd)} (${m.estado === "confirmado" ? "llegaron " + fmt(m.centavos) : "aprox. " + fmt(m.estimado)})` : fmt(m.centavos);
+  const aQuien = m.para === m.de ? "a tu cajita" : `a ${esc(nombre(m.para))}`;
+  return `<span class="hint">Tu última aportación: <b class="num">${cuanto}</b> ${aQuien}, ${fecha(m.t)} (${hace})<span class="pill ${m.estado}">${m.estado}</span></span>`;
 }
 
 function renderForm(yoP){

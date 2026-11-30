@@ -279,6 +279,9 @@ quien manda anota los dólares con el tipo de cambio del día y quien recibe con
 misma (queda confirmado al momento); para habilitar a alguien más, el mismo archivo trae la línea que hay que correr. Cuando el
 cambio esté en la rama que publica Netlify, el link es **https://jade-florentine-2a193d.netlify.app/cajita/**.
 
+El respaldo automático de cada hora (Paso 4) también copia la cajita: sus tablas van a un archivo aparte,
+`respaldos/cajita.json`, en el mismo repositorio de respaldos.
+
 Igual que el sistema de notas, la cajita muestra el aviso "Nueva actualización disponible": al publicar un
 cambio en `cajita/`, cambia el texto de [`cajita/version.json`](./cajita/version.json).
 

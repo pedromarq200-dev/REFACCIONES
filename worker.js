@@ -21,7 +21,12 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(hacerRespaldo(env));
+    // La cajita se sube después de las notas, no al mismo tiempo: dos commits simultáneos a la
+    // misma rama del repo de respaldos pueden chocar en GitHub. Si el de las notas falla, el de la
+    // cajita corre igual.
+    ctx.waitUntil((async () => {
+      try { await hacerRespaldo(env); } finally { await respaldarCajita(env); }
+    })());
     ctx.waitUntil(respaldarArchivos(env));
     ctx.waitUntil(sincronizarGoogleSheets(env));
   },
@@ -47,6 +52,26 @@ async function hacerRespaldo(env) {
   await subirArchivoAGitHub(env, JSON.stringify(respaldo, null, 2));
 }
 
+// Cajita para mis papás (página /cajita/): sus tablas van a un archivo aparte
+// (respaldos/cajita.json), para no mezclarlas con las notas de venta. Corre por separado de
+// hacerRespaldo(): si algo falla aquí (ej. todavía no se corre schema_cajita_mensual.sql y falta
+// la tabla de gastos automáticos), el respaldo de las notas sigue sin problema.
+// cajita_personas incluye el PIN cifrado (no se puede leer el PIN con él), para poder restaurar
+// la cajita tal cual sin pedirle a nadie que se vuelva a agregar.
+const TABLAS_CAJITA = ["cajita_personas", "cajita_movimientos", "cajita_recurrentes"];
+
+async function respaldarCajita(env) {
+  const faltantes = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "GITHUB_TOKEN", "GITHUB_REPO"]
+    .filter(k => !env[k]);
+  if (faltantes.length) return; // el respaldo de datos ya avisa de esto; aquí nada más se omite
+
+  const respaldo = { generado_en: new Date().toISOString() };
+  for (const tabla of TABLAS_CAJITA) {
+    respaldo[tabla] = await leerTablaSupabase(env, tabla);
+  }
+  await subirArchivoAGitHub(env, JSON.stringify(respaldo, null, 2), "respaldos/cajita.json", "Respaldo automático de la cajita");
+}
+
 async function leerTablaSupabase(env, tabla) {
   const resp = await fetch(`${env.SUPABASE_URL}/rest/v1/${tabla}?select=*`, {
     headers: {
@@ -60,11 +85,10 @@ async function leerTablaSupabase(env, tabla) {
   return resp.json();
 }
 
-// Sube el respaldo a un solo archivo fijo (respaldos/notas-venta.json) que se sobreescribe en
-// cada corrida — el historial de commits del repo ya sirve como el historial de respaldos, sin
+// Sube el respaldo a un solo archivo fijo (respaldos/notas-venta.json, o respaldos/cajita.json
+// para la cajita) que se sobreescribe en cada corrida — el historial de commits del repo ya sirve como el historial de respaldos, sin
 // ir acumulando un archivo nuevo por cada hora que pasa.
-async function subirArchivoAGitHub(env, contenidoJson) {
-  const ruta = "respaldos/notas-venta.json";
+async function subirArchivoAGitHub(env, contenidoJson, ruta = "respaldos/notas-venta.json", mensaje = "Respaldo automático") {
   const rama = env.GITHUB_BRANCH || "main";
   const url = `https://api.github.com/repos/${env.GITHUB_REPO}/contents/${ruta}`;
   const headers = githubHeaders(env);
@@ -84,7 +108,7 @@ async function subirArchivoAGitHub(env, contenidoJson) {
     method: "PUT",
     headers: { ...headers, "Content-Type": "application/json" },
     body: JSON.stringify({
-      message: `Respaldo automático ${new Date().toISOString()}`,
+      message: `${mensaje} ${new Date().toISOString()}`,
       content: base64Utf8(contenidoJson),
       branch: rama,
       ...(shaActual ? { sha: shaActual } : {}),

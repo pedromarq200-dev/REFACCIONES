@@ -1365,6 +1365,14 @@ function parsearOrdenCompra(lineas) {
     if (mNombreLimpio) datos.solicito = mNombreLimpio[1].trim();
   }
 
+  // Formato "Auto Plus" (nuevo, PDF con texto real, no escaneado): el pie trae "Emitida por:
+  // NOMBRE" — igual que "IMPRESO EL... por:" en Martínez Abarca, ese nombre es quien solicitó la
+  // orden. Al ser texto real (no OCR) no hace falta la limpieza de basura del caso anterior.
+  if (!datos.solicito) {
+    const mEmitidaPor = texto.match(/Emitida\s+por\s*:?\s*(.+?)(?:\n|$)/i);
+    if (mEmitidaPor) datos.solicito = mEmitidaPor[1].trim();
+  }
+
   // Formato "AP AUTOPLUS 1": el campo "Ubicacion" indica a qué sucursal entregar (ej. "Equipo 4").
   // Solo "Equipo 4" tiene un mapeo conocido (Santo Domingo); cualquier otro valor (Equipo 1,
   // "Fuera Taller", etc.) se entrega por default en San Nicolás.
@@ -1395,6 +1403,17 @@ function parsearOrdenCompra(lineas) {
         break;
       }
     }
+  }
+
+  // Formato "Auto Plus" (nuevo, PDF con texto real): trae una etiqueta explícita "ENTREGAR EN"
+  // con el nombre de la sucursal — mucho más confiable que adivinarlo por la posición del texto
+  // (el bloque de arriba, pensado para cuando no existe esta etiqueta). Se quita el nombre del
+  // negocio al principio si se repite (ej. "Auto Plus Universidad" → "Universidad"), igual que ya
+  // se registran las sucursales de este cliente (por su nombre corto, sin repetir "Auto Plus").
+  const mEntregarEn = texto.match(/ENTREGAR\s+EN\s*:?\s*(.+?)(?:\n|$)/i);
+  if (mEntregarEn) {
+    const valorEntrega = mEntregarEn[1].trim().replace(/^Auto\s+Plus\s+/i, "").trim();
+    if (valorEntrega) datos.domicilio = valorEntrega;
   }
 
   // Formato "AP AUTOPLUS 1": no trae ninguna etiqueta "Cliente:" — el nombre solo aparece como

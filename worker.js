@@ -22,13 +22,14 @@ export default {
 
   async scheduled(event, env, ctx) {
     ctx.waitUntil(hacerRespaldo(env));
+    ctx.waitUntil(respaldarArchivos(env));
     ctx.waitUntil(sincronizarGoogleSheets(env));
   },
 };
 
-// Tablas que se respaldan completas. Los archivos (fotos/PDFs de órdenes de compra, evidencias de
-// entrega, documentos adicionales) NO se incluyen aquí — viven en Supabase Storage, no en estas
-// tablas, y este respaldo por ahora solo cubre los datos, no los archivos.
+// Tablas que se respaldan completas (los datos). Los archivos (fotos/PDFs de órdenes de compra,
+// evidencias de entrega/devolución, documentos adicionales) se respaldan aparte, ver
+// respaldarArchivos() más abajo — viven en Supabase Storage, no en estas tablas.
 const TABLAS_A_RESPALDAR = ["notas_venta", "clientes", "sucursales", "negocio_config"];
 
 async function hacerRespaldo(env) {
@@ -66,11 +67,7 @@ async function subirArchivoAGitHub(env, contenidoJson) {
   const ruta = "respaldos/notas-venta.json";
   const rama = env.GITHUB_BRANCH || "main";
   const url = `https://api.github.com/repos/${env.GITHUB_REPO}/contents/${ruta}`;
-  const headers = {
-    Authorization: `Bearer ${env.GITHUB_TOKEN}`,
-    Accept: "application/vnd.github+json",
-    "User-Agent": "refacciones-respaldo-worker",
-  };
+  const headers = githubHeaders(env);
 
   // El API de GitHub exige el sha del archivo actual para poder actualizarlo (si no, piensa que
   // se quiere crear uno nuevo y truena si ya existe). En la primerísima corrida el archivo aún no
@@ -96,6 +93,157 @@ async function subirArchivoAGitHub(env, contenidoJson) {
   if (!resp.ok) {
     throw new Error(`No se pudo subir el respaldo a GitHub: ${resp.status} ${await resp.text()}`);
   }
+}
+
+// ===================== Respaldo de archivos (PDFs y fotos) =====================
+// El respaldo de datos (hacerRespaldo) guarda las URLs de los archivos, pero no su contenido —
+// esos archivos viven en Supabase Storage. Esta parte copia el contenido real de cada archivo
+// referenciado (orden de compra, evidencia de entrega, documentos adicionales, evidencia de
+// devolución) al mismo repo de GitHub, bajo archivos/<bucket>/<nombre-del-archivo>, para no
+// perderlos si algún día hay un problema con el Storage de Supabase (aparte de la base de datos).
+//
+// Para no volver a bajar/subir archivos que ya se respaldaron antes (son miles con los meses), se
+// lleva un manifiesto (archivos/manifest.json) con la lista de los que ya están copiados. Cada
+// corrida solo procesa los que falten, y como mucho MAX_ARCHIVOS_NUEVOS_POR_CORRIDA por vez — así
+// una acumulación grande (ej. la primera vez que corre esto, con el historial completo del
+// negocio) se va poniendo al día solita a lo largo de varias horas, en vez de intentar todo de
+// un jalón y arriesgarse a que el Worker se quede sin tiempo.
+const MAX_ARCHIVOS_NUEVOS_POR_CORRIDA = 20;
+
+async function respaldarArchivos(env) {
+  const faltantes = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "GITHUB_TOKEN", "GITHUB_REPO"]
+    .filter(k => !env[k]);
+  if (faltantes.length) return; // el respaldo de datos ya avisa de esto; aquí nada más se omite
+
+  const notas = await leerTablaSupabase(env, "notas_venta");
+  const urlsReferenciadas = new Set();
+  notas.forEach(nota => archivosReferenciadosEnNota(nota).forEach(u => urlsReferenciadas.add(u)));
+
+  const manifest = await leerManifestArchivos(env);
+  const yaRespaldados = new Set(manifest);
+
+  const pendientes = [...urlsReferenciadas].filter(url => {
+    const info = infoDeUrlStorage(url);
+    return info && !yaRespaldados.has(`${info.bucket}/${info.nombreArchivo}`);
+  });
+  if (pendientes.length === 0) return;
+
+  const nuevasClaves = [];
+  for (const url of pendientes.slice(0, MAX_ARCHIVOS_NUEVOS_POR_CORRIDA)) {
+    const info = infoDeUrlStorage(url);
+    try {
+      await copiarArchivoAGitHub(env, url, info);
+      nuevasClaves.push(`${info.bucket}/${info.nombreArchivo}`);
+    } catch (err) {
+      // Un archivo que falle (ej. ya no existe, o pesa demasiado) no debe tumbar el resto — se
+      // deja registrado en los Logs del Worker, y como no se agrega al manifiesto, se reintenta
+      // solo en la próxima corrida.
+      console.error(`No se pudo respaldar el archivo ${url}:`, err.message);
+    }
+  }
+
+  if (nuevasClaves.length) {
+    await guardarManifestArchivos(env, [...manifest, ...nuevasClaves]);
+  }
+}
+
+// Junta todas las URLs de archivos que trae una nota, de cualquiera de sus 4 fuentes posibles.
+function archivosReferenciadosEnNota(nota) {
+  const urls = [];
+  if (nota.orden_compra_url) urls.push(nota.orden_compra_url);
+  if (nota.evidencia_entrega_url) urls.push(nota.evidencia_entrega_url);
+  (nota.documentos_extra || []).forEach(d => { if (d.url) urls.push(d.url); });
+  (nota.devoluciones || []).forEach(d => { if (d.evidenciaUrl) urls.push(d.evidenciaUrl); });
+  return urls;
+}
+
+// Las URLs públicas de Supabase Storage siempre tienen esta forma:
+// https://<proyecto>.supabase.co/storage/v1/object/public/<bucket>/<ruta-del-archivo>
+function infoDeUrlStorage(url) {
+  const m = String(url).match(/\/storage\/v1\/object\/public\/([^/]+)\/(.+)$/);
+  if (!m) return null;
+  return { bucket: m[1], nombreArchivo: decodeURIComponent(m[2]) };
+}
+
+function githubHeaders(env) {
+  return {
+    Authorization: `Bearer ${env.GITHUB_TOKEN}`,
+    Accept: "application/vnd.github+json",
+    "User-Agent": "refacciones-respaldo-worker",
+  };
+}
+
+async function leerManifestArchivos(env) {
+  const rama = env.GITHUB_BRANCH || "main";
+  const resp = await fetch(`https://api.github.com/repos/${env.GITHUB_REPO}/contents/archivos/manifest.json?ref=${rama}`, {
+    headers: githubHeaders(env),
+  });
+  if (resp.status === 404) return [];
+  if (!resp.ok) throw new Error(`No se pudo leer el manifiesto de archivos: ${resp.status} ${await resp.text()}`);
+  const data = await resp.json();
+  return JSON.parse(atob(data.content.replace(/\n/g, "")));
+}
+
+async function guardarManifestArchivos(env, lista) {
+  const rama = env.GITHUB_BRANCH || "main";
+  const ruta = "archivos/manifest.json";
+  const url = `https://api.github.com/repos/${env.GITHUB_REPO}/contents/${ruta}`;
+  const headers = githubHeaders(env);
+
+  let shaActual;
+  const respActual = await fetch(`${url}?ref=${rama}`, { headers });
+  if (respActual.ok) shaActual = (await respActual.json()).sha;
+  else if (respActual.status !== 404) {
+    throw new Error(`No se pudo consultar el manifiesto anterior: ${respActual.status} ${await respActual.text()}`);
+  }
+
+  const resp = await fetch(url, {
+    method: "PUT",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      message: `Actualiza manifiesto de archivos respaldados (${lista.length} en total)`,
+      content: base64Utf8(JSON.stringify(lista, null, 2)),
+      branch: rama,
+      ...(shaActual ? { sha: shaActual } : {}),
+    }),
+  });
+  if (!resp.ok) throw new Error(`No se pudo guardar el manifiesto de archivos: ${resp.status} ${await resp.text()}`);
+}
+
+// Descarga el archivo original de Supabase Storage (bucket público, no hace falta autenticarse) y
+// lo sube tal cual a GitHub. Como el nombre de archivo ya es único (lo pone cada función de subida
+// con fecha+aleatorio), nunca se está reemplazando uno existente — siempre es un archivo nuevo.
+async function copiarArchivoAGitHub(env, urlOrigen, info) {
+  const respArchivo = await fetch(urlOrigen);
+  if (!respArchivo.ok) throw new Error(`No se pudo descargar el archivo original: ${respArchivo.status}`);
+  const buffer = new Uint8Array(await respArchivo.arrayBuffer());
+
+  const LIMITE_BYTES = 40 * 1024 * 1024; // 40MB, de sobra para fotos/PDFs normales de esta app
+  if (buffer.length > LIMITE_BYTES) {
+    throw new Error(`Archivo demasiado grande para respaldar (${buffer.length} bytes)`);
+  }
+
+  const rama = env.GITHUB_BRANCH || "main";
+  const ruta = `archivos/${info.bucket}/${info.nombreArchivo}`;
+  const resp = await fetch(`https://api.github.com/repos/${env.GITHUB_REPO}/contents/${ruta}`, {
+    method: "PUT",
+    headers: { ...githubHeaders(env), "Content-Type": "application/json" },
+    body: JSON.stringify({
+      message: `Respalda archivo ${info.bucket}/${info.nombreArchivo}`,
+      content: base64Utf8Bytes(buffer),
+      branch: rama,
+    }),
+  });
+  if (!resp.ok) throw new Error(`No se pudo subir el archivo a GitHub: ${resp.status} ${await resp.text()}`);
+}
+
+function base64Utf8Bytes(bytes) {
+  const tamanoBloque = 0x8000;
+  let binario = "";
+  for (let i = 0; i < bytes.length; i += tamanoBloque) {
+    binario += String.fromCharCode(...bytes.subarray(i, i + tamanoBloque));
+  }
+  return btoa(binario);
 }
 
 function base64Utf8(str) {

@@ -227,7 +227,7 @@ function guardarYo(v){ S.yo = v; try { v ? localStorage.setItem(LLAVE, JSON.stri
 
 function mostrarError(t){ const el = $("errBar"); el.textContent = t || ""; el.hidden = !t; }
 // Los errores que lanzan las funciones de schema_cajita.sql ya vienen en español; se muestran tal cual.
-function textoError(e){ const m = (e && e.message) || ""; return /PIN|nombre|Cantidad|pagaste|pendiente|borrar|personas|automático|día del mes|cada mes|dólares|cambio/.test(m) ? m : "No se pudo guardar. Revisa tu internet e intenta de nuevo."; }
+function textoError(e){ const m = (e && e.message) || ""; return /PIN|nombre|Cantidad|pagaste|pendiente|borrar|personas|automático|día del mes|cada mes|dólares|cambio|ti mismo/.test(m) ? m : "No se pudo guardar. Revisa tu internet e intenta de nuevo."; }
 
 async function rpc(fn, args){
   const { data, error } = await sb.rpc(fn, args || {});
@@ -329,10 +329,11 @@ function render(){
     let txt, menos = false, col = "var(--accent)";
     if (m.tipo === "gasto"){ txt = `<b>${esc(nombre(m.de))}</b> pagó: ${esc(m.nota || "sin descripción")}`; menos = true; col = "var(--bad)"; }
     else if (m.tipo === "traspaso"){ txt = `<b>${esc(nombre(m.de))}</b> le pasó a <b>${esc(nombre(m.para))}</b> dinero de la cajita${m.nota ? " · " + esc(m.nota) : ""}`; col = "var(--muted)"; }
+    else if (m.para === m.de) txt = `<b>${esc(nombre(m.de))}</b> puso dinero y lo guarda en su cajita${m.nota ? " · " + esc(m.nota) : ""}`;
     else txt = `<b>${esc(nombre(m.de))}</b> ${m.usd ? "le mandó" : "le dio"} a <b>${esc(nombre(m.para))}</b>${m.nota ? " · " + esc(m.nota) : ""}`;
     if (m.usd) txt += `<div class="meta num">${fmtUsd(m.usd)} a ${fmtTc(m.tc)} por dólar · ${m.estado === "confirmado" ? `estimado ${fmt(m.estimado)}, llegaron ${fmt(m.centavos)}` : `aprox. ${fmt(m.estimado)}`}</div>`;
     const pill = m.tipo === "gasto" ? (m.auto ? `<span class="pill auto">automático</span>` : "") : `<span class="pill ${m.estado}">${m.estado}</span>`;
-    const puedeBorrar = yoP && m.de === yoP.id && (m.tipo === "gasto" || m.estado !== "confirmado");
+    const puedeBorrar = yoP && m.de === yoP.id && (m.tipo === "gasto" || m.para === m.de || m.estado !== "confirmado");
     const del = puedeBorrar ? `<div class="del">${S.armed === m.id
         ? `<span class="hint">¿Borrar este movimiento?</span><button class="btn danger small" data-del="${m.id}">Sí, borrar</button><button class="btn ghost small" data-cancel="1">No</button>`
         : `<button class="btn ghost small" data-arm="${m.id}">Borrar</button>`}</div>` : "";
@@ -377,8 +378,12 @@ function renderForm(yoP){
   $("fPara").querySelector("label").textContent = t === "traspaso" ? "¿A quién se lo pasaste?" : usd ? "¿A quién se lo mandaste?" : "¿A quién se lo diste?";
   const sel = $("para"), prev = sel.value;
   const opts = S.personas.filter(p => !yoP || p.id !== yoP.id);
-  sel.innerHTML = opts.length ? `<option value="">Elige…</option>` + opts.map(p => `<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join("")
+  // Solo quien tiene permiso (puede_darse, ver schema_cajita_darse.sql) puede anotarse dinero a sí mismo, y solo en pesos.
+  const aMi = t === "aporte" && !usd && yoP && yoP.puede_darse;
+  sel.innerHTML = opts.length || aMi
+    ? `<option value="">Elige…</option>` + (aMi ? `<option value="${esc(yoP.id)}">A mí (me lo quedo yo)</option>` : "") + opts.map(p => `<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join("")
     : `<option value="">Primero se tiene que agregar la otra persona</option>`;
+  if (aMi && prev === yoP.id) sel.value = prev;
   if (opts.some(p => p.id === prev)) sel.value = prev;
 }
 
@@ -519,7 +524,7 @@ $("mov").addEventListener("submit", async e => {
   try {
     await rpc("cajita_anotar", {p_de: S.yo.id, p_pin: S.yo.pin, p_tipo: S.tipo, p_para: para, p_centavos: c, p_nota: nota});
     $("monto").value = ""; $("nota").value = "";
-    avisar("formMsg", S.tipo === "gasto" ? `Listo: se descontaron ${fmt(c)} de tu cajita.` : `Anotado. ${nombre(para)} tiene que confirmar que lo recibió.`, true);
+    avisar("formMsg", S.tipo === "gasto" ? `Listo: se descontaron ${fmt(c)} de tu cajita.` : para === S.yo.id ? `Listo: se sumaron ${fmt(c)} a tu cajita.` : `Anotado. ${nombre(para)} tiene que confirmar que lo recibió.`, true);
     await cargar();
   } catch (err){
     // Si cambiaron el PIN o borraron a la persona, se le vuelve a pedir que elija quién es.

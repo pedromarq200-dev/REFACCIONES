@@ -111,6 +111,18 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 .wa > div{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:10px}
 .wa p{margin:0}
 .btn.wa-btn{background:var(--wa);color:var(--wa-ink);text-decoration:none;display:inline-block}
+.aviso-actualizacion{position:fixed;z-index:30;right:max(20px,env(safe-area-inset-right,0px));bottom:max(20px,calc(env(safe-area-inset-bottom,0px) + 12px));
+  background:#1f2a20;color:#fff;padding:14px 18px;border-radius:10px;box-shadow:0 8px 24px rgb(0 0 0 / .28);
+  display:flex;align-items:center;gap:10px;cursor:pointer;border:0;font:inherit;text-align:left;animation:aviso-entrada .3s ease-out}
+.aviso-actualizacion:hover{background:#2a382b}
+.aviso-actualizacion .punto{width:9px;height:9px;border-radius:50%;background:#4caf50;flex-shrink:0;animation:aviso-pulso 1.6s infinite}
+.aviso-actualizacion .texto{display:flex;flex-direction:column;gap:2px}
+.aviso-actualizacion .texto strong{font-size:.88rem}
+.aviso-actualizacion .texto span{font-size:.78rem;color:#cfd8d0}
+@keyframes aviso-entrada{from{transform:translateY(16px);opacity:0}to{transform:translateY(0);opacity:1}}
+@keyframes aviso-pulso{0%{box-shadow:0 0 0 0 rgb(76 175 80 / .6)}70%{box-shadow:0 0 0 8px rgb(76 175 80 / 0)}100%{box-shadow:0 0 0 0 rgb(76 175 80 / 0)}}
+@media (max-width:480px){.aviso-actualizacion{left:max(16px,env(safe-area-inset-left,0px));right:max(16px,env(safe-area-inset-right,0px))}}
+@media (prefers-reduced-motion:reduce){.aviso-actualizacion,.aviso-actualizacion .punto{animation:none}}
 .pill.auto{background:var(--bg);color:var(--muted);border:1px solid var(--line)}
 .h .del{grid-column:2/4;display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;align-items:center}
 
@@ -213,6 +225,11 @@ td.r,th.r{text-align:right}
     <div class="hist" id="hist"><div class="empty">Todavía no hay movimientos. El primero que dé dinero lo anota con “Di dinero”.</div></div>
   </section>
 </div>
+
+<button type="button" id="avisoActualizacion" class="aviso-actualizacion" hidden>
+  <span class="punto"></span>
+  <span class="texto"><strong>Nueva actualización disponible</strong><span>Toca aquí para actualizar ahora</span></span>
+</button>
 
 <div class="wa" id="wa" hidden role="dialog" aria-label="Avisar por WhatsApp">
   <div>
@@ -431,6 +448,27 @@ function ofrecerAviso(titulo, mensaje){
 }
 $("waBtn").addEventListener("click", () => setTimeout(() => { $("wa").hidden = true; }, 300));
 $("waCerrar").addEventListener("click", () => { $("wa").hidden = true; });
+
+// Aviso de nueva actualización, igual que en el sistema de notas: cada minuto revisa
+// cajita/version.json y, si cambió desde que se abrió la página, muestra el aviso.
+// Al publicar un cambio de la cajita hay que cambiar el texto de cajita/version.json.
+(function () {
+  let versionCargada = null, avisoMostrado = false;
+  async function revisarVersion(){
+    if (avisoMostrado) return;
+    try {
+      const resp = await fetch("version.json?_=" + Date.now(), { cache: "no-store" });
+      if (!resp.ok) return;
+      const { version } = await resp.json();
+      if (versionCargada === null) { versionCargada = version; return; }
+      if (version !== versionCargada){ avisoMostrado = true; $("avisoActualizacion").hidden = false; }
+    } catch (e) {} // Sin conexión: se reintenta en el siguiente minuto.
+  }
+  $("avisoActualizacion").addEventListener("click", () => location.reload());
+  revisarVersion();
+  setInterval(revisarVersion, 60000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) revisarVersion(); });
+})();
 const aCentavos = v => Math.round(parseFloat(String(v).replace(/[$,\s]/g, "")) * 100);
 const fmtUsd = c => "US" + fmt(c);
 const fmtTc = tc => "$" + Number(tc).toFixed(2);

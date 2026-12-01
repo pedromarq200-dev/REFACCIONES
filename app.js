@@ -80,7 +80,10 @@ function escapeHtml(str) {
   return div.innerHTML;
 }
 function hoyISO() {
-  return new Date().toISOString().slice(0, 10);
+  // toISOString() da la fecha en UTC, no la fecha local — en la tarde/noche en México (UTC-6) el
+  // día en UTC ya cambió al de mañana aunque localmente siga siendo hoy. "en-CA" formatea en
+  // AAAA-MM-DD (como ISO) pero usando la fecha local del navegador.
+  return new Date().toLocaleDateString("en-CA");
 }
 
 // ===================== Filtro por mes (Notas de Venta y Empresa) =====================
@@ -873,7 +876,7 @@ document.getElementById("btnRegistrarDevolucion").addEventListener("click", asyn
 
   const nuevaDevolucion = {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    fecha: new Date().toISOString().slice(0, 10),
+    fecha: hoyISO(),
     motivo,
     items,
     registradaEn: new Date().toISOString(),

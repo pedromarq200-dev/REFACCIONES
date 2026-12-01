@@ -1290,9 +1290,11 @@ function parsearOrdenCompra(lineas) {
   else if (mFolioNumerico) datos.folioCompra = mFolioNumerico[1];
   else if (mFolioAutoPlusNuevo) datos.folioCompra = mFolioAutoPlusNuevo[1];
 
-  // O/I: "ORDEN #932" o "ORDEN :  24194" (Auto Plus) o "No. Recepción: 19729" (Martínez Abarca).
-  // El separador a veces lo pierde el OCR por completo, así que también se acepta sin separador.
-  const mOi = texto.match(/ORDEN\s*[#:-]?\s*(\d+)/i);
+  // O/I: "ORDEN #932", "ORDEN :  24194" (Auto Plus, viejo), "ORDEN   N1122" (Auto Plus, con una
+  // letra pegada al número — ej. para diferenciar el folio de un seguro) o "No. Recepción: 19729"
+  // (Martínez Abarca). El separador a veces lo pierde el OCR por completo, así que también se
+  // acepta sin separador.
+  const mOi = texto.match(/ORDEN\s*[#:-]?\s*([A-Z]?\d+)/i);
   if (mOi) {
     datos.oi = mOi[1];
   } else {
@@ -1407,13 +1409,23 @@ function parsearOrdenCompra(lineas) {
 
   // Formato "Auto Plus" (nuevo, PDF con texto real): trae una etiqueta explícita "ENTREGAR EN"
   // con el nombre de la sucursal — mucho más confiable que adivinarlo por la posición del texto
-  // (el bloque de arriba, pensado para cuando no existe esta etiqueta). Se quita el nombre del
-  // negocio al principio si se repite (ej. "Auto Plus Universidad" → "Universidad"), igual que ya
-  // se registran las sucursales de este cliente (por su nombre corto, sin repetir "Auto Plus").
+  // (el bloque de arriba, pensado para cuando no existe esta etiqueta, y que además se equivoca
+  // con sucursales de más de una palabra, ej. "San Nicolás": toma "San" como si fuera parte del
+  // nombre del cliente y deja la sucursal nada más como "Nicolás"). Se quita el nombre del
+  // negocio al principio si se repite (ej. "Auto Plus Universidad" → "Universidad", "Auto Plus
+  // San Nicolás" → "San Nicolás"), igual que ya se registran las sucursales de este cliente (por
+  // su nombre corto, sin repetir "Auto Plus") — y de paso corrige el cliente a secas "Auto Plus",
+  // sin arrastrar palabras de la sucursal.
   const mEntregarEn = texto.match(/ENTREGAR\s+EN\s*:?\s*(.+?)(?:\n|$)/i);
   if (mEntregarEn) {
-    const valorEntrega = mEntregarEn[1].trim().replace(/^Auto\s+Plus\s+/i, "").trim();
-    if (valorEntrega) datos.domicilio = valorEntrega;
+    const valorCompleto = mEntregarEn[1].trim();
+    const mConNegocio = valorCompleto.match(/^(Auto\s+Plus)\s+(.+)$/i);
+    if (mConNegocio) {
+      datos.cliente = mConNegocio[1];
+      datos.domicilio = mConNegocio[2].trim();
+    } else if (valorCompleto) {
+      datos.domicilio = valorCompleto;
+    }
   }
 
   // Formato "AP AUTOPLUS 1": no trae ninguna etiqueta "Cliente:" — el nombre solo aparece como
@@ -2025,9 +2037,13 @@ async function procesarPdfSeleccionado(file) {
       ) || null;
     }
     if (clienteCatalogo && datos.domicilio) {
-      const qd = datos.domicilio.trim().toLowerCase();
+      // normalizarTexto (sin acentos/espacios/puntuación) en vez de un simple toLowerCase(): el
+      // PDF a veces trae el nombre de la sucursal con acento (ej. "San Nicolás") y en el catálogo
+      // está registrada sin él (ej. "SAN NICOLAS") — con solo mayúsculas/minúsculas esos dos
+      // textos nunca calzan, aunque sea exactamente la misma sucursal.
+      const qd = normalizarTexto(datos.domicilio);
       sucursalCatalogo = sucursales.find(s =>
-        s.clienteId === clienteCatalogo.id && (s.nombre || "").trim().toLowerCase() === qd
+        s.clienteId === clienteCatalogo.id && normalizarTexto(s.nombre) === qd
       ) || null;
     }
 

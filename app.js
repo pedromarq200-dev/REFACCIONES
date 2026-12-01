@@ -2392,7 +2392,7 @@ async function imprimirNota(nota) {
     ${avisoCanceladaHtml}
     <table class="hoja-datos">
       <tr>
-        <td colspan="3" rowspan="2" class="titulo-negocio"><img src="logo.png" alt="${escapeHtml(config.business_name)}" class="logo-impreso"></td>
+        <td colspan="3" rowspan="2" class="titulo-negocio"><img src="logo.png?v=${Date.now()}" alt="${escapeHtml(config.business_name)}" class="logo-impreso"></td>
         <td class="celda-label">FOLIO:</td>
         <td colspan="2" class="folio-grande">${nota.folioInterno}</td>
       </tr>
@@ -2567,7 +2567,7 @@ function imprimirDevolucion(nota, devolucion) {
     <div class="aviso-devolucion">NOTA DE DEVOLUCIÓN</div>
     <table class="hoja-datos">
       <tr>
-        <td colspan="3" rowspan="2" class="titulo-negocio"><img src="logo.png" alt="${escapeHtml(config.business_name)}" class="logo-impreso"></td>
+        <td colspan="3" rowspan="2" class="titulo-negocio"><img src="logo.png?v=${Date.now()}" alt="${escapeHtml(config.business_name)}" class="logo-impreso"></td>
         <td class="celda-label">NOTA ORIGINAL:</td>
         <td colspan="2" class="folio-grande">${nota.folioInterno}</td>
       </tr>

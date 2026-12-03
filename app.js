@@ -2392,7 +2392,7 @@ async function imprimirNota(nota) {
     ${avisoCanceladaHtml}
     <table class="hoja-datos">
       <tr>
-        <td colspan="3" rowspan="2" class="titulo-negocio"><img src="logo.png?v=${Date.now()}" alt="${escapeHtml(config.business_name)}" class="logo-impreso"></td>
+        <td colspan="3" rowspan="2" class="titulo-negocio"><img src="logo.png?v=2026-12-03T16-46-53" alt="${escapeHtml(config.business_name)}" class="logo-impreso"></td>
         <td class="celda-label">FOLIO:</td>
         <td colspan="2" class="folio-grande">${nota.folioInterno}</td>
       </tr>
@@ -2493,6 +2493,18 @@ async function imprimirNota(nota) {
     try { await imgQr.decode(); } catch {}
   }
 
+  // El logo también se quedaba sin aparecer en algunas impresiones: antes se le pegaba un
+  // "?v=" distinto en cada impresión para forzar que se viera la versión nueva recién subida,
+  // pero eso de paso le impedía quedarse en caché del navegador — cada impresión tenía que
+  // bajarlo de la red de cero, y si tardaba un poco, window.print() se disparaba antes de que
+  // terminara de cargar. Ya con una versión fija (arriba) el navegador lo cachea después de la
+  // primera vez, pero igual se espera a que esté listo por si esa primera vez coincide con la
+  // impresión.
+  const imgLogo = notaImprimible.querySelector(".logo-impreso");
+  if (imgLogo) {
+    try { await imgLogo.decode(); } catch {}
+  }
+
   // Si la nota se creó importando una orden de compra, se imprime también, en una hoja aparte
   // después de la nota. Esta es la única parte que de verdad necesita esperar algo (bajar el PDF,
   // convertirlo a imagen).
@@ -2552,7 +2564,7 @@ async function imprimirNota(nota) {
 // cliente la firme de recibido. A diferencia de imprimirNota, aquí nunca hay que esperar nada
 // (no trae PDF/QR de por medio), así que no hace falta el botón de dos pasos de iOS — solo el
 // caso de la app abierta desde el ícono de inicio, donde no hay forma de imprimir directo.
-function imprimirDevolucion(nota, devolucion) {
+async function imprimirDevolucion(nota, devolucion) {
   const totalDevuelto = (devolucion.items || []).reduce((acc, it) => acc + (Number(it.cantidad) || 0) * (Number(it.precioSinIva) || 0), 0);
   const filas = (devolucion.items || []).map(it => `
     <tr>
@@ -2567,7 +2579,7 @@ function imprimirDevolucion(nota, devolucion) {
     <div class="aviso-devolucion">NOTA DE DEVOLUCIÓN</div>
     <table class="hoja-datos">
       <tr>
-        <td colspan="3" rowspan="2" class="titulo-negocio"><img src="logo.png?v=${Date.now()}" alt="${escapeHtml(config.business_name)}" class="logo-impreso"></td>
+        <td colspan="3" rowspan="2" class="titulo-negocio"><img src="logo.png?v=2026-12-03T16-46-53" alt="${escapeHtml(config.business_name)}" class="logo-impreso"></td>
         <td class="celda-label">NOTA ORIGINAL:</td>
         <td colspan="2" class="folio-grande">${nota.folioInterno}</td>
       </tr>
@@ -2621,6 +2633,11 @@ function imprimirDevolucion(nota, devolucion) {
       <div class="linea">Firma de quien recibe</div>
     </div>
   `;
+
+  const imgLogo = notaImprimible.querySelector(".logo-impreso");
+  if (imgLogo) {
+    try { await imgLogo.decode(); } catch {}
+  }
 
   notaImprimible.style.display = "block";
   if (appAbiertaDesdeIcono()) {

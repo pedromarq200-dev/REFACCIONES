@@ -102,7 +102,10 @@ h1 { font-size: 1.3rem; margin-top: 0; }
 }
 .multi-mes-menu[hidden] { display: none; }
 .multi-mes-opcion {
-  display: flex; align-items: center; gap: 8px;
+  /* El checkbox y el texto van en fila, no apilados: hay que pisar el "label { flex-direction:
+     column }" de más arriba (pensado para otros formularios de la app), igual que ya se hace en
+     .calc-iva label por la misma razón. */
+  display: flex; flex-direction: row; align-items: center; gap: 8px; margin-bottom: 0;
   padding: 7px 12px; font-size: .88rem; cursor: pointer; white-space: nowrap;
 }
 .multi-mes-opcion:hover { background: var(--gris-fondo); }

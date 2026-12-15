@@ -21,13 +21,18 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    // La cajita se sube después de las notas, no al mismo tiempo: dos commits simultáneos a la
-    // misma rama del repo de respaldos pueden chocar en GitHub. Si el de las notas falla, el de la
-    // cajita corre igual.
+    // La cajita y los archivos se suben después de las notas, no al mismo tiempo: dos commits
+    // simultáneos a la misma rama del repo de respaldos pueden chocar en GitHub — y de hecho eso
+    // es justo lo que le pasaba a respaldarArchivos() cuando corría en paralelo (su propio
+    // ctx.waitUntil aparte): el manifiesto (archivos/manifest.json) nunca llegó a guardarse ni una
+    // sola vez, aunque los archivos sí se iban subiendo uno por uno, porque ese último commit del
+    // manifiesto siempre coincidía con el momento de mayor riesgo de choque con los otros dos
+    // respaldos. Si alguno de los tres falla, los demás corren igual.
     ctx.waitUntil((async () => {
-      try { await hacerRespaldo(env); } finally { await respaldarCajita(env); }
+      try { await hacerRespaldo(env); } finally {
+        try { await respaldarCajita(env); } finally { await respaldarArchivos(env); }
+      }
     })());
-    ctx.waitUntil(respaldarArchivos(env));
     ctx.waitUntil(sincronizarGoogleSheets(env));
   },
 };

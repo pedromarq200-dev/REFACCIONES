@@ -3200,7 +3200,8 @@ const empresaTabla = document.getElementById("empresaTabla");
 const empresaTablaBody = document.getElementById("empresaTablaBody");
 const empresaVacio = document.getElementById("empresaVacio");
 const btnEmpresaVista = document.getElementById("btnEmpresaVista");
-const filtroMesEmpresa = document.getElementById("filtroMesEmpresa");
+const filtroMesEmpresaBtn = document.getElementById("filtroMesEmpresaBtn");
+const filtroMesEmpresaMenu = document.getElementById("filtroMesEmpresaMenu");
 
 let vistaTablaEmpresa = false;
 btnEmpresaVista.addEventListener("click", () => {
@@ -3208,12 +3209,72 @@ btnEmpresaVista.addEventListener("click", () => {
   btnEmpresaVista.textContent = vistaTablaEmpresa ? "Ver gráfica" : "Ver tabla";
   renderEmpresa();
 });
-filtroMesEmpresa.addEventListener("change", renderEmpresa);
+
+// Filtro de mes de Empresa: a diferencia del resto de los filtros de mes de la app (un <select>
+// normal, un solo mes a la vez), aquí se puede marcar más de uno (ej. comparar Septiembre +
+// Octubre juntos) — por eso es un menú de casillas propio en vez de llenarFiltroMes(). Un
+// conjunto vacío significa "todos los meses" (la opción de default).
+const mesesSeleccionadosEmpresa = new Set();
+
+function etiquetaMes(ym) {
+  const [anio, mes] = ym.split("-");
+  return `${NOMBRES_MES[Number(mes) - 1]} ${anio}`;
+}
+
+function llenarFiltroMesEmpresa() {
+  const meses = [...new Set(notas.map(n => (n.fecha || "").slice(0, 7)).filter(Boolean))]
+    .sort()
+    .reverse();
+  // Si un mes marcado ya no tiene ninguna nota (ej. se borró), se quita solo de la selección —
+  // igual que ya hacía el <select> normal al perder la opción elegida.
+  [...mesesSeleccionadosEmpresa].forEach(ym => { if (!meses.includes(ym)) mesesSeleccionadosEmpresa.delete(ym); });
+
+  filtroMesEmpresaMenu.innerHTML = `
+    <label class="multi-mes-opcion multi-mes-todos">
+      <input type="checkbox" data-todos ${mesesSeleccionadosEmpresa.size === 0 ? "checked" : ""}> Todos los meses
+    </label>
+    ${meses.map(ym => `
+      <label class="multi-mes-opcion">
+        <input type="checkbox" value="${ym}" ${mesesSeleccionadosEmpresa.has(ym) ? "checked" : ""}> ${etiquetaMes(ym)}
+      </label>
+    `).join("")}
+  `;
+
+  if (mesesSeleccionadosEmpresa.size === 0) {
+    filtroMesEmpresaBtn.textContent = "Todos los meses ▾";
+  } else if (mesesSeleccionadosEmpresa.size === 1) {
+    filtroMesEmpresaBtn.textContent = `${etiquetaMes([...mesesSeleccionadosEmpresa][0])} ▾`;
+  } else {
+    filtroMesEmpresaBtn.textContent = `${mesesSeleccionadosEmpresa.size} meses seleccionados ▾`;
+  }
+}
+
+filtroMesEmpresaBtn.addEventListener("click", () => {
+  filtroMesEmpresaMenu.hidden = !filtroMesEmpresaMenu.hidden;
+});
+document.addEventListener("click", (e) => {
+  if (!filtroMesEmpresaMenu.hidden && !e.target.closest("#filtroMesEmpresaWrap")) {
+    filtroMesEmpresaMenu.hidden = true;
+  }
+});
+filtroMesEmpresaMenu.addEventListener("change", (e) => {
+  const input = e.target;
+  if (input.dataset.todos !== undefined) {
+    if (input.checked) mesesSeleccionadosEmpresa.clear();
+  } else if (input.checked) {
+    mesesSeleccionadosEmpresa.add(input.value);
+  } else {
+    mesesSeleccionadosEmpresa.delete(input.value);
+  }
+  llenarFiltroMesEmpresa();
+  renderEmpresa();
+});
 
 function renderEmpresa() {
-  llenarFiltroMes(filtroMesEmpresa);
-  const mes = filtroMesEmpresa.value;
-  const notasFiltradas = mes === "todos" ? notas : notas.filter(n => (n.fecha || "").slice(0, 7) === mes);
+  llenarFiltroMesEmpresa();
+  const notasFiltradas = mesesSeleccionadosEmpresa.size === 0
+    ? notas
+    : notas.filter(n => mesesSeleccionadosEmpresa.has((n.fecha || "").slice(0, 7)));
 
   const grupos = new Map();
   // Pagado/por cobrar es un corte aparte de entregado/pendiente: una nota puede estar entregada

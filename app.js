@@ -3536,6 +3536,8 @@ function filasEstadoCuenta() {
       const cantidad = Math.max(0, (Number(it.cantidad) || 0) - (yaDevueltas[i] || 0));
       if (cantidad === 0) return;
       const precioUnitario = Number(it.precioSinIva) || 0;
+      const importe = cantidad * precioUnitario;
+      const ivaPct = Number(nota.ivaPct ?? 16);
       filas.push({
         folio: nota.folioInterno || "",
         fecha: fechaLegible(nota.fecha),
@@ -3553,7 +3555,8 @@ function filasEstadoCuenta() {
         descripcion: it.descripcion || "",
         cantidad,
         precioUnitario,
-        importe: cantidad * precioUnitario,
+        importe,
+        conIva: importe * (1 + ivaPct / 100),
       });
     });
   });
@@ -3579,6 +3582,7 @@ function renderTablaDesgloseEstadoCuenta() {
       <td>${f.cantidad}</td>
       <td>${money(f.precioUnitario)}</td>
       <td>${money(f.importe)}</td>
+      <td>${money(f.conIva)}</td>
     </tr>
   `).join("");
 
@@ -3601,19 +3605,35 @@ document.getElementById("btnEcExportar").addEventListener("click", () => {
   const encabezados = [
     "Folio", "Fecha", "Estatus", "RFC", "Domicilio", "Orden de ingreso", "Folio de compra",
     "Entrega", "Placas", "Vehículo", "Solicitó", "Descripción", "Cantidad", "Precio unitario", "Importe",
-    "Pago", "Folio de factura",
+    "Con iva", "Pago", "Folio de factura",
   ];
+  // Índices (0-based) de las columnas de dinero, para darles formato de moneda abajo — tienen que
+  // verse como dinero en Excel, no como un número a secas.
+  const COL_PRECIO_UNITARIO = 13, COL_IMPORTE = 14, COL_CON_IVA = 15;
   const filasHoja = filas.map(f => [
     f.folio, f.fecha, f.estatus, f.rfc, f.domicilio, f.oi, f.folioCompra, f.entrega,
-    f.placas, f.vehiculo, f.solicito, f.descripcion, f.cantidad, f.precioUnitario, f.importe, f.pago, f.folioFactura,
+    f.placas, f.vehiculo, f.solicito, f.descripcion, f.cantidad, f.precioUnitario, f.importe, f.conIva,
+    f.pago, f.folioFactura,
   ]);
   const totalGeneral = filas.reduce((s, f) => s + f.importe, 0);
+  const totalConIva = filas.reduce((s, f) => s + f.conIva, 0);
   filasHoja.push([]);
-  filasHoja.push(["", "", "", "", "", "", "", "", "", "", "", "", "", "TOTAL", totalGeneral, "", ""]);
+  filasHoja.push(["", "", "", "", "", "", "", "", "", "", "", "", "", "TOTAL", totalGeneral, totalConIva, "", ""]);
 
   const hoja = XLSX.utils.aoa_to_sheet([[`Estado de cuenta — ${cliente}`], [], encabezados, ...filasHoja]);
   hoja["!cols"] = encabezados.map(() => ({ wch: 16 }));
   hoja["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: encabezados.length - 1 } }];
+
+  // Formato contable de moneda ($#,##0.00), en vez del número a secas que ponía aoa_to_sheet.
+  const FORMATO_MONEDA = `_-"$"* #,##0.00_-;\\-"$"* #,##0.00_-;_-"$"* "-"??_-;_-@_-`;
+  [...Array(filasHoja.length).keys()].forEach(i => {
+    const fila = 3 + i; // 0-based: título(0), vacío(1), encabezados(2), datos desde la 3
+    [COL_PRECIO_UNITARIO, COL_IMPORTE, COL_CON_IVA].forEach(col => {
+      const celda = hoja[XLSX.utils.encode_cell({ r: fila, c: col })];
+      if (celda) celda.z = FORMATO_MONEDA;
+    });
+  });
+
   const libro = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(libro, hoja, "Estado de cuenta");
   const nombreArchivo = `estado-de-cuenta-${cliente.replace(/[^A-Za-z0-9]+/g, "-")}-${hoyISO()}.xlsx`;

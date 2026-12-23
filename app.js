@@ -3590,9 +3590,10 @@ function renderTablaDesgloseEstadoCuenta() {
     ecResumen.textContent = "No hay piezas para mostrar (marca al menos una nota).";
     return;
   }
-  const totalGeneral = filas.reduce((s, f) => s + f.importe, 0);
+  // Con IVA: lo que de verdad se le cobra al cliente — el resumen no debe mostrar el subtotal.
+  const totalConIva = filas.reduce((s, f) => s + f.conIva, 0);
   const numNotas = new Set(filas.map(f => f.folio)).size;
-  ecResumen.textContent = `${filas.length} pieza(s) en ${numNotas} nota(s) — Total: ${money(totalGeneral)}`;
+  ecResumen.textContent = `${filas.length} pieza(s) en ${numNotas} nota(s) — Total: ${money(totalConIva)}`;
 }
 
 document.getElementById("btnEcExportar").addEventListener("click", () => {
